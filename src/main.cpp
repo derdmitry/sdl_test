@@ -8,6 +8,7 @@
 #include <SDL3_image/SDL_image.h>
 #include "GameObject.h"
 #include "config.h"
+#include "tilemap.h"
 #include "sdl_raii.h"
 #include "utils.h"
 
@@ -19,6 +20,7 @@ struct AppState {
     int width = 0;
     int height = 0;
     GameObject player{1, 1};
+    TileMap map{1, 1, GameConfig::tile_size};
     TexturePtr bgGradient;
     TexturePtr mainTex;
     float worldOffsetX = 0.0f;
@@ -42,6 +44,7 @@ static int SDLCALL TestThread(void *ptr) {
 }
 
 TexturePtr CreateGradient(SDL_Renderer *r, int w, int h) {
+    static constexpr float kHalfPi = 1.5707963267948966f;
     SDL_Texture *raw = SDL_CreateTexture(
         r,
         SDL_PIXELFORMAT_RGBA8888,
@@ -53,7 +56,7 @@ TexturePtr CreateGradient(SDL_Renderer *r, int w, int h) {
 
     for (int y = 0; y < h; y++) {
         float t = (float) y / (h - 1);
-        float f = sinf(t * M_PI_2);
+        float f = sinf(t * kHalfPi);
 
         Uint8 g = (Uint8) (f * 255);
 
@@ -64,6 +67,15 @@ TexturePtr CreateGradient(SDL_Renderer *r, int w, int h) {
     SDL_SetRenderTarget(r, NULL);
 
     return tex;
+}
+
+void BuildTileMap(TileMap& map) {
+    if (map.LoadCsv("assets/levels/level1.csv")) {
+        return;
+    }
+    for (int x = 0; x < map.Width(); ++x) {
+        map.SetTile(x, map.Height() - 1, TileMap::Tile::Solid);
+    }
 }
 
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
@@ -92,6 +104,8 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
     SDL_GetWindowSize(state->window, &state->width, &state->height);
     state->player.x = state->width / 2.0f;
     state->player.y = state->height / 2.0f;
+    state->map = TileMap(25, 20, GameConfig::tile_size);
+    BuildTileMap(state->map);
     std::cout << "w/h " << state->width << ":" << state->height << std::endl;
     const char *n = SDL_GetRendererName(state->renderer);
     std::cout << "Renderer name: " << n << std::endl;
@@ -162,6 +176,11 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
     }
     state->accumulator += frameDt;
 
+    float scrollThreshold = state->width / 3.0f;
+    if (state->player.x - state->worldOffsetX > scrollThreshold) {
+        state->worldOffsetX = state->player.x - scrollThreshold;
+    }
+
     while (state->accumulator >= GameConfig::fixed_dt) {
         float moveDir = 0.0f;
         if (state->moveLeft) moveDir -= 1.0f;
@@ -173,13 +192,8 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
             state->player.jump(GameConfig::jump_power);
             state->jumpPressed = false;
         }
-        state->player.update(GameConfig::fixed_dt);
+        state->player.update(GameConfig::fixed_dt, state->map);
         state->accumulator -= GameConfig::fixed_dt;
-    }
-
-    float scrollThreshold = state->width / 3.0f;
-    if (state->player.x - state->worldOffsetX > scrollThreshold) {
-        state->worldOffsetX = state->player.x - scrollThreshold;
     }
 
     SDL_FRect src; // part of the texture
@@ -188,24 +202,25 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
     src.w = 15; // width of the sprite
     src.h = 15; // height of the sprite
 
-    SDL_FRect dst;
-    dst.x = 100; // screen X
-    dst.y = 50; // screen Y
-    dst.w = 200; // width to draw
-    dst.h = 150; // height to draw
-    float blockWidth = dst.w;
-    float blockHeight = dst.h;
     SDL_RenderTexture(state->renderer, state->bgGradient.get(), NULL, NULL);
 
-    int numBlocks = (int) ceil(state->width / dst.w) + 1; // сколько блоков нужно
-    int firstBlockIndex = (int) (state->worldOffsetX / blockWidth);
-    for (int i = 0; i < numBlocks; i++) {
-        SDL_FRect block;
-        block.x = (firstBlockIndex + i) * blockWidth - state->worldOffsetX;
-        block.y = state->height - blockHeight;
-        block.w = blockWidth;
-        block.h = blockHeight;
-        if (block.x + block.w >= 0 && block.x <= state->width) {
+    int tileSize = state->map.TileSize();
+    int firstTileX = static_cast<int>(state->worldOffsetX) / tileSize;
+    int lastTileX = (static_cast<int>(state->worldOffsetX) + state->width) / tileSize;
+    if (firstTileX < 0) firstTileX = 0;
+    if (lastTileX >= state->map.Width()) lastTileX = state->map.Width() - 1;
+
+    for (int ty = 0; ty < state->map.Height(); ++ty) {
+        for (int tx = firstTileX; tx <= lastTileX; ++tx) {
+            TileMap::Tile tile = state->map.GetTile(tx, ty);
+            if (tile == TileMap::Tile::Empty) {
+                continue;
+            }
+            SDL_FRect block;
+            block.x = (tx * tileSize) - state->worldOffsetX;
+            block.y = static_cast<float>(ty * tileSize);
+            block.w = static_cast<float>(tileSize);
+            block.h = static_cast<float>(tileSize);
             SDL_RenderTexture(state->renderer, state->mainTex.get(), &src, &block);
         }
     }

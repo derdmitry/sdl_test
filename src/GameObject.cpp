@@ -15,8 +15,8 @@ void GameObject::draw(SDL_Renderer* renderer) {
     SDL_RenderFillRect(renderer, &obj_rect);
 }
 
-void GameObject::update(float dt) {
-    if (rb) rb->update(dt);
+void GameObject::update(float dt, const TileMap& map) {
+    if (rb) rb->update(dt, map);
 }
 
 void GameObject::jump(float power) {

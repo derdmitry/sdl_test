@@ -6,7 +6,7 @@ struct GameConfig {
     static constexpr float gravity = 600.0f;
     static constexpr float jump_power = 1000.0f;
     static constexpr float move_speed = 300.0f;
-    static constexpr int ground_level = 950;
-    static constexpr int window_width = 640;
-    static constexpr int window_height = 480;
+    static constexpr int tile_size = 32;
+    static constexpr int window_width = 800;
+    static constexpr int window_height = 600;
 };
